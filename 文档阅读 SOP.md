@@ -150,13 +150,13 @@
 | S5 路由设计 | 12 个页面的路由表 | 哪些路由有 RoleGuard 包裹？ |
 | S6 状态管理 | 客户端状态 vs 服务端状态的边界 | 角色信息存在哪？任务列表数据存在哪？两者用不同方案管理的原因是？ |
 | S6.4 缓存失效矩阵 | 哪个 Command 触发哪些 Query 刷新 | 提交沉淀后，前端会刷新哪些数据？ |
-| S8 角色系统 | 角色怎么贯穿前端各层 | Axios 拦截器、RoleGuard、条件渲染 Hook 各自在哪一层起作用？ |
+| S8 角色系统 | 角色怎么贯穿前端各层 | `http.ts` 默认请求头、RoleGuard、条件渲染 Hook 各自在哪一层起作用？ |
 
 ### 阅读方法
 
 1. S4 的分层架构图和数据流时序图先看懂
 2. S6 缓存失效矩阵是前后端联动的精华，对照 API 文档一起看
-3. S8 角色系统从 Axios 拦截器 → RoleGuard → useCurrentRole 三层串一遍
+3. S8 角色系统从 `http.ts`（含 `X-Current-Role`）→ RoleGuard → useCurrentRole 三层串一遍
 
 ### 完成检查
 
