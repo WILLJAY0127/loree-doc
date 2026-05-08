@@ -432,42 +432,43 @@ X-Current-Role: BODY    # 身体
 
 ### S3.1 Knowledge — Command
 
-#### POST /api/v1/knowledge/deposit — 任务关联沉淀
+#### POST /api/v1/tasks/{taskId}/deposit/knowledge — 沉淀单条知识点（流式）
 
 | 属性 | 值 |
 |------|-----|
 | 角色 | `@MIND` |
-| 说明 | 为已通过验收的任务沉淀知识点（≥ 0 条）。提交后触发 `DepositCompletedEvent` |
+| 说明 | 为已通过验收的任务沉淀**单条**知识点。每次调用持久化一条；前端按需调用 N 次 |
+
+**沉淀架构说明（streaming 模式）**
+
+任务沉淀采用「流式增量」语义而非「批量 batch」：
+1. 任务到达 `PASSED_PENDING_KNOWLEDGE` 状态后开启 `DepositSession`
+2. 用户输入一条就调一次本端点持久化一条
+3. 全部完成后调 `POST /api/v1/tasks/{taskId}/deposit/complete` 关闭会话并触发
+   `DepositCompletedEvent`、任务状态推到 `DONE`
+
+> **历史**：早期 spec 设计为 batch 模式（`POST /api/v1/knowledge/deposit` 一次提交
+> items[] 数组）。实现演进为 streaming 模式以支持渐进保存、断点恢复和"零知识点
+> 任务"显式声明，spec 已对齐。如需「零知识点完成」直接调 `/deposit/complete` 即可，
+> 无需提交 items。
 
 **Request Body**：
 
 ```json
 {
-  "taskId": "c0000001-...",
-  "items": [
-    {
-      "content": "递归函数必须有 base case，否则无限递归导致栈溢出",
-      "tags": ["递归", "函数式"],
-      "priority": "P1"
-    },
-    {
-      "content": "Python 中函数是一等公民，可以作为参数传递和返回",
-      "tags": ["高阶函数", "Python"],
-      "priority": "P2"
-    }
-  ],
-  "confirmNoKnowledge": false
+  "projectId": "b0000001-...",
+  "content": "递归函数必须有 base case，否则无限递归导致栈溢出",
+  "tags": ["递归", "函数式"],
+  "priority": "P1"
 }
 ```
 
 | 字段 | 类型 | 必填 | 校验规则 |
 |------|------|:----:|----------|
-| taskId | UUID | Y | 须处于 PASSED_PENDING_KNOWLEDGE 状态 |
-| items | array | Y | 数组长度 ≥ 0 |
-| items[].content | string | Y | 非空，≤ 2000 字符 |
-| items[].tags | string[] | Y | 1 ≤ length ≤ 3，每个 ≤ 50 字符 |
-| items[].priority | enum | Y | P1 / P2 / P3 |
-| confirmNoKnowledge | boolean | N | items 为空时必须为 true（确认无新知识） |
+| projectId | UUID | Y | 与任务所属项目一致；用于知识点回填 project 维度索引 |
+| content | string | Y | 非空，≤ 10000 字符（与 `KnowledgeContent.MAX_LENGTH` 对齐） |
+| tags | string[] | Y | 1 ≤ length ≤ 3，每个 ≤ 100 字符 |
+| priority | enum | Y | P1 / P2 / P3 |
 
 **Response 201**：
 
@@ -475,16 +476,40 @@ X-Current-Role: BODY    # 身体
 {
   "code": 201,
   "data": {
-    "knowledgeIds": ["d0000001-...", "d0000002-..."],
-    "depositCompleted": true
+    "knowledgeId": "d0000001-..."
   }
 }
 ```
 
 **Error**：
 - `40906` — 任务非 PASSED_PENDING_KNOWLEDGE 状态
-- `40005` — items 为空但 confirmNoKnowledge 不为 true
 - `40006` — 标签数量不在 1～3 范围
+- `40901` — DepositSession 已关闭（重复调用或在 complete 之后）
+
+---
+
+#### POST /api/v1/tasks/{taskId}/deposit/complete — 关闭沉淀会话
+
+| 属性 | 值 |
+|------|-----|
+| 角色 | `@MIND` |
+| 说明 | 显式关闭 DepositSession。触发 `DepositCompletedEvent`，任务状态从 `PASSED_PENDING_KNOWLEDGE` 推到 `DONE`。允许零次 `deposit/knowledge` 调用后直接 complete（即"零知识点任务"） |
+
+**Request Body**：空（`{}`）
+
+**Response 200**：
+
+```json
+{
+  "code": 200
+}
+```
+
+**Error**：
+- `40906` — 任务非 PASSED_PENDING_KNOWLEDGE 状态
+- `40901` — DepositSession 已关闭
+
+**幂等性**：本端点不幂等。重复调用第二次返回 `40901`。前端应保证只调一次。
 
 ---
 
@@ -526,28 +551,18 @@ X-Current-Role: BODY    # 身体
 
 ---
 
-#### POST /api/v1/knowledge/append — 为已完成任务追加知识点
+#### POST /api/v1/knowledge/append — 为已完成任务追加知识点（**P2 暂缓**）
 
-| 属性 | 值 |
-|------|-----|
-| 角色 | `@MIND` |
-| 说明 | 为 DONE 状态的任务追加知识点 |
-
-**Request Body**：
-
-```json
-{
-  "taskId": "c0000001-...",
-  "content": "递归 vs 迭代：递归代码更简洁但空间复杂度更高",
-  "tags": ["递归", "算法"],
-  "priority": "P2"
-}
-```
-
-**Response 201**：同独立创建。
-
-**Error**：
-- `40907` — 任务非 DONE 状态
+> **状态**：⏸ **未实现，暂缓**。原 spec 设想为 DONE 任务补一条沉淀，但实际产品流程
+> 中用户可直接走"独立创建知识点"（`POST /api/v1/knowledge`，传同一个 projectId）
+> 实现等价效果。后端注释亦明确标注 `/append` 属于 M3 范畴。
+>
+> **替代方案**：直接用 `POST /api/v1/knowledge` 独立创建，前端可在任务详情页提供"补
+> 录知识点"入口，预填 projectId。
+>
+> **重启该端点的触发条件**：当独立创建无法满足"任务-知识点"溯源链路（如统计需
+> 要按 taskId 反查"事后追加"知识点）时，再实现专门的 append 命令 + `taskId`
+> 关联字段。
 
 ---
 
