@@ -874,6 +874,12 @@ X-Current-Role: BODY    # 身体
 }
 ```
 
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| weekOf | date | 当前 ISO 周一日期（UTC） |
+| isCompleted | bool | 本周是否已完成巡检 |
+| lastInspectionAt | datetime / null | 最近一次巡检完成时刻；从未巡检过则为 `null`，且 Jackson 默认配置下该字段会被省略，前端按 nullable 字段处理 |
+
 ---
 
 #### GET /api/v1/inspections/step1 — Step 1: 本周新增知识点（标签确认）
@@ -991,9 +997,9 @@ X-Current-Role: BODY    # 身体
 | 属性 | 值 |
 |------|-----|
 | 角色 | `@MIND` |
-| 说明 | 标记本周巡检已完成 |
+| 说明 | 标记本周巡检已完成；同一周重复 POST 幂等，不产生额外事件 |
 
-**Response 200**：`{ "code": 200 }`
+**Response 200**：`{ "code": 200, "data": null }`（统一 envelope，与全局响应格式一致）
 
 ---
 
@@ -1129,6 +1135,19 @@ X-Current-Role: BODY    # 身体
   }
 }
 ```
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| recordId | UUID | 历史记录 ID |
+| knowledgeId | UUID | 关联知识点 |
+| scheduledDate | date | 该次复习的应复习日 |
+| completedAt | datetime | 完成时刻（UTC） |
+| mastery | enum | 会 / 模糊 / 不会 |
+| note | string / null | 复习备注 |
+| round | int | 该知识点累计第几次完成（与 `total_completions` 对齐） |
+| priorityBefore | enum / null | 本次复习开始前的复习优先级；**首次复习无前序记录时为 `null`**（由 SQL 窗口函数 `LAG()` 推算） |
+| priorityAfter | enum | 本次复习作答后的复习优先级 |
+| totalPages | int | `ceil(totalElements / size)`；`size = 0` 时为 0 |
 
 ---
 
