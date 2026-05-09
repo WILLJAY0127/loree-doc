@@ -85,6 +85,26 @@ X-Current-Role: BODY    # 身体
 }
 ```
 
+### S1.4 nullable 字段的序列化约定
+
+后端 Jackson 全局配置 `serializationInclusion(NON_NULL)`：**字段值为 `null` 时，该字段会被整体省略，不会出现在响应 JSON 中**。
+
+这影响所有标记为 nullable 的字段（如 `rejectReason`、`subModule`、`dueAt`、`mastery`、`completedAt`、`lastInspectionAt`、`priorityBefore`、`note` 等）：
+
+- ✅ 字段值非 null：正常出现，例如 `"rejectReason": "理由"`
+- ❌ 字段值为 null：**整个字段被省略**，前端拿到的对象上无此 key
+
+前端类型契约推荐写法：
+
+```typescript
+interface TaskBoardRow {
+  // ...
+  rejectReason?: string | null  // 既兼容字段被省略（undefined）也兼容显式 null
+}
+```
+
+代码层用 `value ? ... : ...` 或 `value ?? '—'` 模式安全访问。
+
 ---
 
 ## S2. TaskManagement API
@@ -200,11 +220,15 @@ X-Current-Role: BODY    # 身体
 
 ### S2.3 Task — Command
 
+> **角色策略说明**：本节所有 Task 状态机操作（创建/编辑/start/submit/approve/reject/restart）都为 `@ALL`（MIND + BODY 双开放）。
+> 这是产品有意识的取舍：单人使用场景下角色切换成本高于「严格分工」收益，故不强制 MIND 决策 / BODY 执行的二元约束。
+> 若产品后续转向真严格分工，再回收为 `@MIND` / `@BODY`，并补 `RoleEnforcementTest`。
+
 #### POST /api/v1/tasks — 创建任务
 
 | 属性 | 值 |
 |------|-----|
-| 角色 | `@MIND` |
+| 角色 | `@ALL` |
 | 说明 | 在指定项目下创建任务 |
 
 **Request Body**：
@@ -252,7 +276,7 @@ X-Current-Role: BODY    # 身体
 
 | 属性 | 值 |
 |------|-----|
-| 角色 | `@MIND` |
+| 角色 | `@ALL` |
 | 说明 | 编辑任务信息（仅 TODO 状态允许编辑） |
 
 **Request Body**：同创建，字段可选更新。
@@ -266,8 +290,8 @@ X-Current-Role: BODY    # 身体
 
 | 属性 | 值 |
 |------|-----|
-| 角色 | `@BODY` |
-| 说明 | 身体开始执行任务，TODO → IN_PROGRESS |
+| 角色 | `@ALL` |
+| 说明 | 开始执行任务，TODO → IN_PROGRESS |
 
 **Response 200**：`{ "code": 200 }`
 
@@ -280,8 +304,8 @@ X-Current-Role: BODY    # 身体
 
 | 属性 | 值 |
 |------|-----|
-| 角色 | `@BODY` |
-| 说明 | 身体提交验收，IN_PROGRESS → PENDING_REVIEW |
+| 角色 | `@ALL` |
+| 说明 | 提交验收，IN_PROGRESS → PENDING_REVIEW |
 
 **Response 200**：`{ "code": 200 }`
 
@@ -294,8 +318,8 @@ X-Current-Role: BODY    # 身体
 
 | 属性 | 值 |
 |------|-----|
-| 角色 | `@MIND` |
-| 说明 | 精神验收通过，PENDING_REVIEW → PASSED_PENDING_KNOWLEDGE。触发 `TaskApprovedEvent`，M2 开放沉淀入口 |
+| 角色 | `@ALL` |
+| 说明 | 验收通过，PENDING_REVIEW → PASSED_PENDING_KNOWLEDGE。触发 `TaskApprovedEvent`，M2 开放沉淀入口 |
 
 **Response 200**：`{ "code": 200 }`
 
@@ -308,8 +332,8 @@ X-Current-Role: BODY    # 身体
 
 | 属性 | 值 |
 |------|-----|
-| 角色 | `@MIND` |
-| 说明 | 精神驳回任务，PENDING_REVIEW → REJECTED |
+| 角色 | `@ALL` |
+| 说明 | 驳回任务，PENDING_REVIEW → REJECTED |
 
 **Request Body**：
 
@@ -335,8 +359,8 @@ X-Current-Role: BODY    # 身体
 
 | 属性 | 值 |
 |------|-----|
-| 角色 | `@BODY` |
-| 说明 | 身体重新执行被驳回的任务，REJECTED → IN_PROGRESS |
+| 角色 | `@ALL` |
+| 说明 | 重新执行被驳回的任务，REJECTED → IN_PROGRESS |
 
 **Response 200**：`{ "code": 200 }`
 
